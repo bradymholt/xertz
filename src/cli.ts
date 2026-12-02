@@ -2,11 +2,20 @@ import { Builder } from "./builder";
 import * as path from "path";
 import * as fse from "fs-extra";
 import * as chokidar from "chokidar";
-import packageJson from "package-json";
 import { execSync } from "child_process";
 import express = require("express");
 import currentPackageInfo from "../package.json";
 import { getCurrentDateInISOFormat } from "./dateHelper";
+
+async function fetchLatestPackageInfo(
+  name: string
+): Promise<{ version: string }> {
+  const response = await fetch(`https://registry.npmjs.org/${name}/latest`);
+  if (!response.ok) {
+    throw new Error(`npm registry returned ${response.status} for ${name}`);
+  }
+  return (await response.json()) as { version: string };
+}
 
 export default class cli {
   readonly scaffoldDirectoryName = "scaffold";
@@ -120,7 +129,7 @@ Commands:
       fse.readFileSync(scaffoldFile, "utf8")
     );
     scaffoldPackageContent.name = targetDirectoryName;
-    const latestPackageInfo = await packageJson(currentPackageInfo.name);
+    const latestPackageInfo = await fetchLatestPackageInfo(currentPackageInfo.name);
     scaffoldPackageContent.dependencies.xertz = latestPackageInfo.version;
     fse.writeFileSync(scaffoldFile, JSON.stringify(scaffoldPackageContent));
 
@@ -256,7 +265,7 @@ This is a new post.
     console.log(`[update]: Start`);
 
     // Update xertz depedency to latest version in package.json
-    const latestNpmPackageInfo = await packageJson(currentPackageInfo.name);
+    const latestNpmPackageInfo = await fetchLatestPackageInfo(currentPackageInfo.name);
     const packageFile = path.join(this.cwd, "package.json");
     const sitePackageInfo = JSON.parse(fse.readFileSync(packageFile, "utf8"));
     sitePackageInfo.dependencies[currentPackageInfo.name] =
@@ -279,7 +288,7 @@ This is a new post.
   }
 
   async checkForUpdates() {
-    const latestNpmPackageInfo = await packageJson(currentPackageInfo.name);
+    const latestNpmPackageInfo = await fetchLatestPackageInfo(currentPackageInfo.name);
     const sitePackageInfo = JSON.parse(
       fse.readFileSync(path.join(this.cwd, "package.json"), "utf8")
     );
