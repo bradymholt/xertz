@@ -7,6 +7,29 @@ import express = require("express");
 import currentPackageInfo from "../package.json";
 import { getCurrentDateInISOFormat } from "./dateHelper";
 
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function buildingPageHtml(error?: string) {
+  const body = error
+    ? `<h1>Build failed</h1><pre>${escapeHtml(error)}</pre>`
+    : `<h1>Building&hellip;</h1><p>This page reloads when the site is ready.</p>`;
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+${error ? "" : `<meta http-equiv="refresh" content="1">`}
+<title>xertz</title>
+<style>body{font-family:system-ui,sans-serif;margin:3rem;color:#333}pre{white-space:pre-wrap;color:#b00}</style>
+</head>
+<body>${body}</body>
+</html>`;
+}
+
 async function fetchLatestPackageInfo(
   name: string
 ): Promise<{ version: string }> {
@@ -189,9 +212,36 @@ This is a new post.
     console.log(`[serve]: Start`);
 
     const builder = new Builder(this.cwd);
-    await this.build(false, builder);
-
     const distFolder = path.join(this.cwd, Builder.distDirectoryName);
+
+    let initialBuildDone = false;
+    let initialBuildError: string | undefined;
+
+    const expressApp = express();
+    expressApp.use((req, res, next) => {
+      if (initialBuildDone) {
+        return next();
+      }
+      res
+        .status(503)
+        .set("Cache-Control", "no-store")
+        .type("html")
+        .send(buildingPageHtml(initialBuildError));
+    });
+    expressApp.use(express.static(distFolder));
+    const portNumber = Number(preferredPortNumber) || 8080;
+    expressApp.listen(portNumber);
+
+    console.log(`[serve]: Listening on http://localhost:${portNumber}`);
+
+    try {
+      await this.build(false, builder);
+    } catch (err) {
+      initialBuildError = String(err);
+      console.error(`[serve]: Build failed - ${err}`);
+      return;
+    }
+    initialBuildDone = true;
 
     const changedFilePaths = new Set<string>();
     let fullBuildRequired = false;
@@ -227,14 +277,6 @@ This is a new post.
           );
         }, 100);
       });
-
-    const expressApp = express();
-
-    expressApp.use(express.static(distFolder));
-    const portNumber = Number(preferredPortNumber) || 8080;
-    expressApp.listen(portNumber);
-
-    console.log(`[serve]: Listening on http://localhost:${portNumber}`);
   }
 
   async rebuild(
